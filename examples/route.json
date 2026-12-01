@@ -1,0 +1,4 @@
+{
+  "prompt": "IPv4 route lookup for destination 10.104.181.175. Choose longest matching prefix; if equally long, choose lowest metric (no ECMP). Routes (prefix, metric, interface): (10.104.181.128/27,1,if08); (10.104.181.0/24,80,if07); (10.104.180.0/24,1,if02); (10.104.181.160/27,300,if09); (10.105.0.0/16,1,if00); (10.0.0.0/8,30,if05); (0.0.0.0/0,10,if01); (10.104.0.0/16,40,if04); (10.104.181.0/24,5,if03); (10.104.181.128/26,1,if06). Which interface is selected?",
+  "expected": "if09"
+}

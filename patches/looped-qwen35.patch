@@ -1,0 +1,135 @@
+--- a/src/models/qwen35.cpp
++++ b/src/models/qwen35.cpp
+@@ -25,7 +25,7 @@
+     switch (hparams.n_layer()) {
+         case 24: type = hparams.n_embd == 1024 ? LLM_TYPE_0_8B : LLM_TYPE_2B; break;
+         case 32: type = hparams.n_embd == 2560 ? LLM_TYPE_4B : LLM_TYPE_9B; break;
+-        case 64: type = LLM_TYPE_27B; break;
++        case 64: case 80: case 96: case 112: type = LLM_TYPE_27B; break;
+         default: type = LLM_TYPE_UNKNOWN;
+     }
+ }
+@@ -128,6 +128,20 @@
+ 
+     for (int i = 0; i < n_layer; ++i) {
+         load_block_trunk(i, trunk_flags);
++        if (n_layer > 64 && (n_layer - 64) % 16 == 0 && i >= 40 && i < n_layer - 24) {
++            auto vec = [&](const char * key) {
++                create_tensor(tn(LLM_TENSOR_FFN_NORM, key, i), {n_embd}, TENSOR_NOT_REQUIRED);
++            };
++            auto mat = [&](const char * key, int64_t d0, int64_t d1) {
++                create_tensor(tn(LLM_TENSOR_FFN_NORM_ADA_DOWN, key, i), {d0, d1}, TENSOR_NOT_REQUIRED);
++            };
++            vec("loop_norm"); vec("loop_gamma"); vec("loop_dk");
++            mat("loop_ma", n_embd, 128); mat("loop_mb", 128, n_embd);
++            if ((i - 40) % 16 == 0) {
++                vec("loop_norm_a"); vec("loop_norm_s"); vec("loop_gs"); vec("loop_gm");
++                mat("loop_entry_a", 2*n_embd, 128); mat("loop_entry_b", 128, n_embd);
++            }
++        }
+     }
+     for (int i = n_layer; i < n_layer_all; ++i) {
+         load_block_mtp(i);
+@@ -159,8 +173,41 @@
+     ggml_tensor * inp_pos     = build_inp_pos();
+     ggml_tensor * inp_out_ids = build_inp_out_ids();
+ 
+-    // MTP/NextN layers are loaded as extra decoder blocks but not executed in the main pass.
++    auto get_loop = [&](int il, const char * name, bool mat = false) -> ggml_tensor * {
++        std::string key = "blk." + std::to_string(il) + (mat ? ".ffn_norm_ada_down.loop_" : ".ffn_norm.loop_") + name;
++        return const_cast<ggml_tensor *>(model.get_tensor(key.c_str()));
++    };
++    const bool looped = n_layer > 64 && get_loop(40, "norm") != nullptr;
++    ggml_tensor * anchor = nullptr;
++    ggml_tensor * previous = nullptr;
++    auto rms = [&](ggml_tensor * a) {
++        return ggml_sqrt(ctx0, ggml_scale_bias(ctx0, ggml_mean(ctx0, ggml_sqr(ctx0, a)), 1.0f, 1e-6f));
++    };
++    auto normalize = [&](ggml_tensor * a, ggml_tensor * w) {
++        return ggml_mul(ctx0, ggml_rms_norm(ctx0, a, 1e-5f), w);
++    };
+     for (int il = 0; il < n_layer; ++il) {
++        if (looped && il == 24) anchor = inpL;
++        if (looped && il >= 40 && il < n_layer - 24) {
++            if ((il - 40) % 16 == 0) {
++                previous = inpL;
++                auto * ns = normalize(previous, get_loop(il, "norm_s"));
++                auto * na = normalize(anchor, get_loop(il, "norm_a"));
++                auto * matched = ggml_mul(ctx0, ns, ggml_div(ctx0, rms(anchor), rms(ns)));
++                auto * cat = ggml_concat(ctx0, ns, na, 0);
++                auto * delta = ggml_mul_mat(ctx0, get_loop(il, "entry_b", true),
++                    ggml_mul_mat(ctx0, get_loop(il, "entry_a", true), cat));
++                inpL = ggml_add(ctx0, ggml_add(ctx0, anchor,
++                    ggml_mul(ctx0, ggml_sub(ctx0, matched, anchor), get_loop(il, "gs"))),
++                    ggml_mul(ctx0, delta, get_loop(il, "gm")));
++            }
++            auto * norm = normalize(previous, get_loop(il, "norm"));
++            auto * delta = ggml_mul_mat(ctx0, get_loop(il, "mb", true),
++                ggml_mul_mat(ctx0, get_loop(il, "ma", true), norm));
++            inpL = ggml_add(ctx0, ggml_add(ctx0, inpL, ggml_mul(ctx0, inpL, get_loop(il, "dk"))),
++                ggml_mul(ctx0, delta, get_loop(il, "gamma")));
++            cb(inpL, "loop_mixed", il);
++        }
+         res->t_layer_inp[il] = inpL;
+ 
+         ggml_tensor * inpSA = inpL;
+--- a/src/llama-model-loader.cpp
++++ b/src/llama-model-loader.cpp
+@@ -1211,6 +1211,32 @@
+ struct ggml_tensor * llama_model_loader::create_tensor(
+         const llama_hparams & hparams, const buft_list_t * buft_list_cpu, const buft_list_t * buft_list_input, const buft_list_t * buft_list_output,
+         const buft_list_t * buft_list_layer, const LLM_TN_IMPL & tn, const std::initializer_list<int64_t> & ne, int flags) {
++    const int64_t shared_key = metadata ? gguf_find_key(metadata, "ramgpt.loop.shared") : -1;
++    if (shared_key >= 0 && gguf_get_val_bool(metadata, shared_key) &&
++        get_arch() == LLM_ARCH_QWEN35 && tn.bid >= 40 && tn.bid < (int) hparams.n_layer() - 24 &&
++        !(flags & TENSOR_SKIP) && gguf_find_tensor(metadata, tn.str().c_str()) < 0) {
++        const std::string name = tn.str();
++        const auto dot = name.find('.', 4);
++        if (dot != std::string::npos) {
++            const std::string source = "blk." + std::to_string(24 + (tn.bid - 40) % 16) + name.substr(dot);
++            for (auto & [key, ctx] : ctx_map) {
++                if (auto * orig = ggml_get_tensor(ctx.get(), source.c_str())) {
++                    if (auto * existing = ggml_get_tensor(ctx.get(), name.c_str())) {
++                        return existing;
++                    }
++                    for (size_t j = 0; j < ne.size(); ++j) {
++                        if (orig->ne[j] != ne.begin()[j]) {
++                            throw std::runtime_error("shared loop weight shape mismatch: " + name);
++                        }
++                    }
++                    auto * alias = ggml_view_tensor(ctx.get(), orig);
++                    ggml_set_name(alias, name.c_str());
++                    LLAMA_LOG_DEBUG("shared loop tensor %s -> %s\n", name.c_str(), source.c_str());
++                    return alias;
++                }
++            }
++        }
++    }
+     // set below, before buft_for_tensor() runs
+     bool is_lazy = false;
+ 
+@@ -1222,7 +1248,10 @@
+             // one ggml context per buffer type
+             int max_n_tensors = n_tensors;
+             max_n_tensors += 1;                   // duplicated output tensor
+-            max_n_tensors += hparams.n_layer()*2; // duplicated rope freq tensors
++            max_n_tensors += hparams.n_layer()*2;
++            if (metadata && gguf_find_key(metadata, "ramgpt.loop.shared") >= 0) {
++                max_n_tensors += hparams.n_layer()*32;
++            } // duplicated rope freq tensors
+             if (files.empty()) {
+                 max_n_tensors += hparams.n_layer()*256; // this should be well above what any model actually uses
+             }
+@@ -1781,7 +1810,11 @@
+     for (struct ggml_tensor * cur : tensors) {
+         const auto * weight = get_weight(ggml_get_name(cur));
+         if (weight == nullptr) {
+-            // this can happen with split experts models
++            if (cur->view_src && !cur->data && cur->view_src->data) {
++                if (ggml_backend_view_init(cur) != GGML_STATUS_SUCCESS) {
++                    throw std::runtime_error("could not initialize shared loop weight");
++                }
++            }
+             continue;
+         }
+ 

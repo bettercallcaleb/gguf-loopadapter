@@ -1,0 +1,10 @@
+/vendor/
+/models/
+/adapter/
+/out/
+.venv/
+__pycache__/
+*.gguf
+*.safetensors
+*.so*
+*.log
