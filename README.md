@@ -35,6 +35,10 @@ T=2 recovered three of the four misses without losing any original successes. Mo
 
 The converter verified all 851 retained base tensors byte-for-byte at each depth. Across T=2/3/4, 192 actual CUDA prefill/decode mixer outputs were checked against the original PyTorch adapter math; maximum relative RMS error was 4.2e-8.
 
+## Download the ready-to-run model
+
+[Looped-Qwen3.8-27B-Q2_K-GGUF on Hugging Face](https://huggingface.co/ramgpt/Looped-Qwen3.8-27B-Q2_K-GGUF) provides the validated T=2 model and adapter, integrity checks, and a shorter setup path without PyTorch or local conversion. The patched runtime is still required.
+
 ## Quick start
 
 Requirements: Linux, NVIDIA GPU with sufficient VRAM (24 GB tested), CUDA toolkit, CMake, C++ compiler, Git and Python 3.10–3.13. Allow roughly 25 GB for the downloaded and converted model files, plus build dependencies. The adapter conversion runs on CPU.
@@ -96,4 +100,4 @@ No base-weight dequantization or requantization is required. The converted GGUF 
 
 Recurrent adapter architecture and checkpoint: [Jason Titus / LoopedQwen](https://github.com/jasontitus/loopedqwen). GGUF and inference engine: [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp). Base quantization: bartowski. This is an independent integration, not an official llama.cpp feature or a claim to have invented recurrent depth.
 
-MIT; upstream license notices are included. Model weights are not redistributed.
+MIT; upstream license notices are included. The GitHub repository contains code only; the separate Hugging Face distribution includes the model and adapter under their respective licenses.

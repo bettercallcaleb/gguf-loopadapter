@@ -8,3 +8,5 @@ __pycache__/
 *.safetensors
 *.so*
 *.log
+
+/publish-hf/
