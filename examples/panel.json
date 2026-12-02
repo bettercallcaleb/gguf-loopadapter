@@ -1,0 +1,74 @@
+[
+  {
+    "id": "net-hard/ipv4-lpm-v01/L4",
+    "seed": 17,
+    "group": "historical Q2 miss",
+    "prompt": "IPv4 route lookup for destination 10.104.181.175. Choose longest matching prefix; if equally long, choose lowest metric (no ECMP). Routes (prefix, metric, interface): (10.104.181.128/27,1,if08); (10.104.181.0/24,80,if07); (10.104.180.0/24,1,if02); (10.104.181.160/27,300,if09); (10.105.0.0/16,1,if00); (10.0.0.0/8,30,if05); (0.0.0.0/0,10,if01); (10.104.0.0/16,40,if04); (10.104.181.0/24,5,if03); (10.104.181.128/26,1,if06). Which interface is selected?",
+    "expected": "if09",
+    "prior_q2": "if06",
+    "prior_q4": "if09"
+  },
+  {
+    "id": "sys-hard/endian-signed-bitfields-v01/L4",
+    "seed": 17,
+    "group": "historical Q2 miss",
+    "prompt": "Four memory bytes are A4 B4 4E 9A, forming unsigned 32-bit little-endian X. Compute ((X >> 5) XOR (X >> 11)) AND 0xFFFF. Answer using exactly 4 uppercase hex digits (no 0x).",
+    "expected": "3C73",
+    "prior_q2": "4D27",
+    "prior_q4": "3C73"
+  },
+  {
+    "id": "sys-hard/endian-signed-bitfields-v03/L3",
+    "seed": 17,
+    "group": "historical Q2 miss",
+    "prompt": "Four memory bytes are 78 16 58 7B. Read the FIRST TWO as a signed two's-complement little-endian 16-bit integer. Apply arithmetic right-shift by 3, then mask with 0xFFFF. Output 4 uppercase hex digits (no 0x).",
+    "expected": "02CF",
+    "prior_q2": "032F",
+    "prior_q4": "02CF"
+  },
+  {
+    "id": "db-hard/sqlite-window-frames-v01/L2",
+    "seed": 41,
+    "group": "historical Q2 miss",
+    "prompt": "SQLite table scores(id,score) has rows: (1,14), (2,15), (3,15), (4,14), (5,14), (6,15). Query: SELECT result FROM (SELECT id, RANK() OVER (ORDER BY score DESC) AS result FROM scores) WHERE id=4; What integer is returned?",
+    "expected": "4",
+    "prior_q2": "3",
+    "prior_q4": "4"
+  },
+  {
+    "id": "net-hard/ipv4-cidr-boundaries-v02/L4",
+    "seed": 17,
+    "group": "historical Q2 hit",
+    "prompt": "Find the MOST SPECIFIC single IPv4 CIDR prefix that contains BOTH 10.37.104.96 and 10.37.232.100. Return only the prefix length (number after /).",
+    "expected": "16",
+    "prior_q2": "16",
+    "prior_q4": "16"
+  },
+  {
+    "id": "sys-hard/unix-mode-bit-transforms-v01/L4",
+    "seed": 17,
+    "group": "historical Q2 hit",
+    "prompt": "POSIX process umask=0000 creates a NEW regular file with requested mode 0700. Then executes in order: chmod g=u; chmod o=g; chmod g-w. Ignore ACLs and special bits. What is the final four-digit octal permission mode?",
+    "expected": "0757",
+    "prior_q2": "0757",
+    "prior_q4": "0757"
+  },
+  {
+    "id": "sys-hard/posix-file-offsets-v02/L3",
+    "seed": 17,
+    "group": "historical Q2 hit",
+    "prompt": "POSIX file contains ASCII bytes 'cdefghijklmnopqrstuvwxyzab'. fd1=open(file,O_RDONLY); fd2=open(file,O_RDONLY) INDEPENDENTLY; read(fd1,3); answer=read(fd2,2). What exact two ASCII characters are in answer?",
+    "expected": "cd",
+    "prior_q2": "cd",
+    "prior_q4": "cd"
+  },
+  {
+    "id": "db-hard/sqlite-left-join-null-v01/L2",
+    "seed": 41,
+    "group": "historical Q2 hit",
+    "prompt": "SQLite tables: p(id) has rows [1, 2, 3, 4, 5, 6]; c(pid,flag) has rows (1,'no'), (4,'yes'), (4,'yes'), (6,'yes'), (6,'yes'), (NULL,'yes'). Execute: SELECT COUNT(c.pid) FROM p LEFT JOIN c ON p.id=c.pid; What integer does it return? Standard SQL NULL semantics apply.",
+    "expected": "5",
+    "prior_q2": "5",
+    "prior_q4": "5"
+  }
+]

@@ -1,4 +1,4 @@
-numpy>=1.26
-safetensors>=0.4
-torch>=2.4
-huggingface_hub>=0.30
+numpy==2.2.6
+safetensors==0.4.5
+torch==2.8.0
+huggingface_hub==1.29.0

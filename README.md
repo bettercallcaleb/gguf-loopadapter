@@ -6,7 +6,7 @@ The original [LoopedQwen](https://github.com/jasontitus/loopedqwen) adapter adds
 
 ## What works
 
-Tested on a single RTX 4090, using Qwen3.8-27B Q2_K and LoopedQwen v3.1 with two core passes (80 logical layers).
+Tested on a single RTX 4090 with Qwen3.8-27B Q2_K and LoopedQwen v3.1 (T=2, 3 and 4). The default is T=2. The full CUDA build and the actual recurrent-mixer reference checks pass.
 
 | | Duplicated core | Shared core |
 |---|---:|---:|
@@ -16,20 +16,35 @@ Tested on a single RTX 4090, using Qwen3.8-27B Q2_K and LoopedQwen v3.1 with two
 | Generated tokens | 934 | 934 |
 | Answer | if09 | if09 |
 
-The generated messages were identical. For the first eight generated tokens, token IDs and log probabilities also matched exactly, both with the LoRA enabled and with its scale set to zero. The shared implementation aliases 212 tensors rather than copying them.
+In the initial sharing equivalence test, the generated messages were identical. For the first eight generated tokens, token IDs and log probabilities also matched exactly, both with the LoRA enabled and with its scale set to zero. The shared implementation aliases 212 tensors rather than copying them.
 
 On the included IPv4 longest-prefix-match example, the original Q2_K answered `if06` with a 65,536-token reasoning budget, while the looped model answered the correct `if09`. This is one selected example, not an accuracy benchmark.
 
+## Does it help?
+
+Eight fixed questions: four previous Q2 failures and four matched previous successes, all at a 2,048-token reasoning budget and 4,096 context.
+
+| Core passes | Correct | Recovered misses | Retained hits | Median decode tok/s |
+|---|---:|---:|---:|---:|
+| T=1 | 4/8 | 0/4 | 4/4 | 68.74 |
+| T=2 | 7/8 | 3/4 | 4/4 | 51.94 |
+| T=3 | 6/8 | 2/4 | 4/4 | 42.89 |
+| T=4 | 6/8 | 2/4 | 4/4 | 36.26 |
+
+T=2 recovered three of the four misses without losing any original successes. More passes were not better on this panel. This is a small, selected regression panel, not a general accuracy claim. [Prompts](examples/panel.json) and [all results](examples/results.json) are included.
+
+The converter verified all 851 retained base tensors byte-for-byte at each depth. Across T=2/3/4, 192 actual CUDA prefill/decode mixer outputs were checked against the original PyTorch adapter math; maximum relative RMS error was 4.2e-8.
+
 ## Quick start
 
-Requirements: Linux, NVIDIA GPU with sufficient VRAM (24 GB tested), CUDA toolkit, CMake, C++ compiler, Git and Python 3.10+. Allow roughly 25 GB for the downloaded and converted model files, plus build dependencies. The adapter conversion runs on CPU.
+Requirements: Linux, NVIDIA GPU with sufficient VRAM (24 GB tested), CUDA toolkit, CMake, C++ compiler, Git and Python 3.10–3.13. Allow roughly 25 GB for the downloaded and converted model files, plus build dependencies. The adapter conversion runs on CPU.
 
 ```bash
 git clone https://github.com/bettercallcaleb/gguf-loopadapter.git
 cd gguf-loopadapter
 python3 -m venv .venv
 source .venv/bin/activate
-pip install torch --index-url https://download.pytorch.org/whl/cpu
+pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements.txt
 CUDA_ARCH=89 ./scripts/build.sh
 pip install ./vendor/llama.cpp/gguf-py
@@ -48,7 +63,9 @@ python scripts/check.py
 
 Expected: `"answer": "if09"`, `"correct": true`. The script prints token count, elapsed time and decode rate. For less VRAM, use `CONTEXT=16384 BUDGET=8192 ./scripts/serve.sh` and `python scripts/check.py --budget 8192`; the reference result above uses the default large budget.
 
-Already have the exact base GGUF and adapter? Skip `fetch.sh` and pass their paths to `pack.py`. Downloading model weights is not part of the build.
+Already have the exact base GGUF and adapter? Skip `fetch.sh` and pass their paths to `pack.py`. Keep the matching checkpoint JSON next to the safetensors file (or pass `--adapter-config`). Downloading model weights is not part of the build.
+
+For the full paired regression and adapter verification, see [Validation](docs/validation.md).
 
 ## How it works
 
@@ -73,7 +90,7 @@ No base-weight dequantization or requantization is required. The converted GGUF 
 - Adapter: [sliderforthewin/Looped-Qwen3.8-27B](https://huggingface.co/sliderforthewin/Looped-Qwen3.8-27B), v3.1 checkpoint 200, revision `121768407da1c98dc883dc5b2390cfaa06d234a3`.
 - Runtime: [llama.cpp](https://github.com/ggml-org/llama.cpp/commit/5f4d222898ddb12cf581edf1b7e841d80e0b2e17), pinned commit plus the patch in this repository.
 - Reference: `pack.py --duplicate-weights` makes the non-sharing variant for comparison; choose a separate output directory.
-- T=2, single-GPU CUDA and the pinned Q2_K checkpoint are validated. T=3/4 are experimental. LoopCD, MTP, split/Hadamard-folded models, multi-GPU, and CPU-only execution are not validated or supported by this release. Full numerical parity with the original LoopedQwen runtime has not been established. The tested binary was built by recompiling and linking the two changed translation units against the pinned CUDA build; the fresh-build script uses the same patch.
+- T=2/3/4 on single-GPU CUDA with the pinned Q2_K checkpoint are validated. T=2 is recommended. LoopCD, MTP, split/Hadamard-folded models, multi-GPU, and CPU-only execution are not validated or supported by this release. Full numerical parity with the original LoopedQwen runtime has not been established. A clean CUDA build of the pinned source with the published build script completed successfully.
 
 ## Credits
 
